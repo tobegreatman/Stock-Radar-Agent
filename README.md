@@ -31,6 +31,44 @@ python .trae/skills/a-stock-radar/scripts/render_report.py report_data.json -o r
 python .trae/skills/a-stock-radar/scripts/verify_report.py reports/A股雷达-688268-华特气体-20261205.html
 ```
 
+## 运行环境与依赖
+
+本项目的取数适配器与渲染/校验脚本是纯 Python 实现，**换环境只需要 Python + 下列包，无需编译或额外服务**。
+
+**已验证环境**：Windows + Python 3.13.1（`C:\Python313\python.exe`），依赖装在全局 `site-packages`，项目内没有 venv。
+
+| 包 | 已验证版本 | 用途 |
+|---|---|---|
+| pandas | 3.0.3 | 行情/财务数据的清洗与计算 |
+| numpy | 2.5.1 | 分位、ATR、统计计算 |
+| akshare | 1.18.64 | 行情、估值、财务、公告等公开数据源 |
+| requests | 2.34.2 | 适配器直接 HTTP 取数（百度/腾讯/同花顺） |
+| lxml / beautifulsoup4 | 6.1.1 / 4.15.0 | HTML 解析（akshare 依赖链） |
+| openpyxl | 3.1.5 | Excel 读写（部分数据源） |
+| tqdm | 4.68.3 | 适配器进度条 |
+
+**新环境准备（三步）**
+
+```powershell
+# 1) 确认 Python 版本（建议 3.11–3.13，与已验证环境一致用 3.13.x）
+python -V
+
+# 2) 装依赖（版本以本表为准，避免 akshare 升级导致接口不兼容）
+python -m pip install pandas==3.0.3 numpy==2.5.1 akshare==1.18.64 requests==2.34.2 lxml==6.1.1 beautifulsoup4==4.15.0 openpyxl==3.1.5 tqdm==4.68.3
+
+# 3) 冒烟验证（能打印版本号即环境就绪）
+python -c "import pandas, akshare; print(pandas.__version__, akshare.__version__)"
+```
+
+> 若项目需要与系统 Python 隔离，可在项目根目录建 venv：`python -m venv .venv`，之后用 `.venv\Scripts\python.exe` 执行脚本（不会更快，只是避免污染全局环境）。
+
+**关于「预安装」与执行效率**
+
+- 依赖已装好，重复 `pip install` 不会提速；真正的耗时在**进程启动 + import**：实测空解释器约 0.09s，`import pandas` 约 2.7–5.3s，`import akshare` 约 6.5s（受杀软扫描影响）。
+- 因此优化方向是**减少 Python 进程数**：批量查询合并成一次执行、不在 `python -c` 里反复 `import akshare`、取数统一走 `fetch_data.py`。
+- 同一交易日的数据走 `scripts/.cache/` 缓存，默认不重复请求；只有 `--refresh` 才强制更新——这是单次分析最大的时间节省项。
+- 若首次 `import` 明显偏慢，可把 Python 安装目录与项目目录加入 Windows Defender 排除项（需管理员权限）。
+
 ## 数据源路由
 
 默认顺序：**本地适配器 → 金融 MCP → domain_search → WebSearch**。适配器覆盖：
@@ -50,7 +88,7 @@ python .trae/skills/a-stock-radar/scripts/verify_report.py reports/A股雷达-68
 | 文件 | 作用 |
 |---|---|
 | `.trae/skills/a-stock-radar/` | 项目技能目录，入口为 `SKILL.md`；含本地取数适配器 `scripts/fetch_data.py` |
-| `a-stock-radar.zip` | **Skill 安装包**（60 KB / 60,995 字节，8 个文件，含 P0/P1/P2 本地适配器、`fetch_data.py`、`render_report.py`、`verify_report.py` 与更新后的取数/校验文档）。解包到 `.trae/skills/` 或 `~/.workbuddy/skills/` 即可使用 |
+| `a-stock-radar.zip` | **Skill 安装包**（66.9 KB / 68,482 字节，8 个文件，含 P0/P1/P2 本地适配器、`fetch_data.py`、`render_report.py`、`verify_report.py` 与更新后的取数/校验文档）。解包到 `.trae/skills/` 或 `~/.workbuddy/skills/` 即可使用 |
 | `prompt.md` | 单文件版提示词（v1.6，38 KB / 38,411 字节，已加入本地适配器路由、缓存口径、渲染器与交付校验）。不装 Skill 时的兜底，整份粘进对话；变更记录见下方「版本日志」 |
 | `reports/` | 分析报告 HTML 与适配器 JSON 输出目录 |
 | `Stock-radar-agent.zip` | 早期整包备份（2026-12-01 状态，不含 P0/P1/P2 本地适配器与后续路由改动） |
