@@ -2,7 +2,7 @@
 
 输入一个 6 位股票代码，自动输出十维雷达评分 + 交易执行方案。
 
-**当前状态**：本地取数 P0/P1/P2 + JSON 渲染器 + 交付校验已接入 · 评分细则 v1.6 · 报告模板 v1.8
+**当前状态**：本地取数 P0/P1/P2 + JSON 渲染器 + 交付校验已接入 · 取数路由 v1.9（第 2 层 westock 字段级分工）· 报告模板 v1.8
 
 ---
 
@@ -18,7 +18,7 @@
 
 装好的 Skill 会自动套用整套流程、评分标准与校验脚本。不想装 Skill 时，把 `prompt.md` 全文粘进对话再发代码即可兜底。
 
-Skill 默认先运行本地取数适配器，再按需降级到金融 MCP / domain_search / WebSearch。也可以手动跑：
+Skill 默认先运行本地取数适配器，再按需由本机 westock 补字段，最后才降级到金融 MCP / domain_search / WebSearch。也可以手动跑：
 
 ```powershell
 python .trae/skills/a-stock-radar/scripts/fetch_data.py 688268 --name 华特气体 --p1 --p2 --json reports/688268_data.json
@@ -71,15 +71,17 @@ python -c "import pandas, akshare; print(pandas.__version__, akshare.__version__
 
 ## 数据源路由
 
-默认顺序：**本地适配器 → 金融 MCP → domain_search → WebSearch**。适配器覆盖：
+默认顺序：**本地适配器 → 本机 westock CLI → 金融 MCP → domain_search → WebSearch**。适配器覆盖：
 
 | 层级 | 覆盖 | 已知边界 |
 |---|---|---|
 | P0 | 前复权 K 线、MA/ATR、52 周高低、换手率分位、PE/PB 历史分位、总市值双源与流通市值交叉校验 | 百度估值为采样点，不是逐日；腾讯行情仅作市值校验；北交所暂不支持 |
-| P1 | 20 日资金净流入、北向个股持股 | 北向个股明细 2024-08-16 停更；同花顺资金流是全单口径，不是东财主力 |
-| P2 | 公告/持股变动/风险提示、股权质押、盈利预测一致预期 | 质押榜无记录需公告复核；一致预期为第三方聚合 |
+| P1 | 20 日资金净流入、北向个股持股 | 北向个股明细 2024-08-16 停更（改由 westock 季度持仓补）；同花顺资金流是全单口径，不是主力 |
+| P2 | 公告/持股变动/风险提示、股权质押、盈利预测一致预期 | 质押榜无记录需公告复核（改由 `westock risk` 补）；一致预期为第三方聚合 |
 
-同一交易日使用本地缓存，只有 `--refresh` 才强制刷新。适配器输出是数据底座，不替代评分；它标 stale 或缺失的字段，才按 MCP → domain_search → WebSearch 降级。
+**第 2 层 westock 只补字段，不替代 P0 派生指标与缓存**，六类必补：北向季度持仓 `fund north-holding`、主力资金流 `fund flow`、经营现金流 `finance`（`NetOperateCashFlow`，禁用 `ocf_ps` 反算）、质押/融资余额/股东户数 `risk` `fund margin` `event`、筹码与板块分位 `chip` `sector valuation`、技术截面与研报评级 `technical` `report list`。字段级分工表、不接管清单与口径红线见 `.trae/skills/a-stock-radar/references/data-acquisition.md` §2。
+
+同一交易日使用本地缓存，只有 `--refresh` 才强制刷新。适配器输出是数据底座，不替代评分；它标 stale 或缺失的字段，按 westock → MCP → domain_search → WebSearch 逐级降级。
 
 ---
 
@@ -88,8 +90,8 @@ python -c "import pandas, akshare; print(pandas.__version__, akshare.__version__
 | 文件 | 作用 |
 |---|---|
 | `.trae/skills/a-stock-radar/` | 项目技能目录，入口为 `SKILL.md`；含本地取数适配器 `scripts/fetch_data.py` |
-| `a-stock-radar.zip` | **Skill 安装包**（66.9 KB / 68,482 字节，8 个文件，含 P0/P1/P2 本地适配器、`fetch_data.py`、`render_report.py`、`verify_report.py` 与更新后的取数/校验文档）。解包到 `.trae/skills/` 或 `~/.workbuddy/skills/` 即可使用 |
-| `prompt.md` | 单文件版提示词（v1.6，38 KB / 38,411 字节，已加入本地适配器路由、缓存口径、渲染器与交付校验）。不装 Skill 时的兜底，整份粘进对话；变更记录见下方「版本日志」 |
+| `a-stock-radar.zip` | **Skill 安装包**（84.7 KB / 86,780 字节，8 个文件，含 P0/P1/P2 本地适配器、`fetch_data.py`、`render_report.py`、`verify_report.py`、westock 字段级分工表与校验文档）。解包到 `.trae/skills/` 或 `~/.workbuddy/skills/` 即可使用 |
+| `prompt.md` | 单文件版提示词（v1.9，43.0 KB / 44,077 字节，已加入本地适配器路由 + westock 第 2 层字段分工、D1 取点阶梯、D5 regime shift 口径、缺口权重 G、渲染器与交付校验）。不装 Skill 时的兜底，整份粘进对话；变更记录见下方「版本日志」 |
 | `reports/` | 分析报告 HTML 与适配器 JSON 输出目录 |
 | `Stock-radar-agent.zip` | 早期整包备份（2026-12-01 状态，不含 P0/P1/P2 本地适配器与后续路由改动） |
 
@@ -103,7 +105,7 @@ python -c "import pandas, akshare; print(pandas.__version__, akshare.__version__
 ├── references/
 │   ├── scoring-rubric.md         # 核心：十维权重 + 锚点档位 + 取点算法 + 行业主表   ← 每次必读
 │   ├── trading-rules.md          # 交易位置五分类、七项必给、止损单选、三情景、环境适配
-│   └── data-acquisition.md       # 本地适配器优先、westock 可选、缺口→话术、时点标记
+│   └── data-acquisition.md       # 本地适配器优先、westock 字段级分工、缺口→话术、时点标记
 ├── assets/
 │   └── report-template.html      # 报告骨架 v1.8：CSS + ECharts + 导航/矩阵/折叠卡/视觉层
 └── scripts/
@@ -112,8 +114,10 @@ python -c "import pandas, akshare; print(pandas.__version__, akshare.__version__
     └── verify_report.py          # 交付前校验：HTML / JS / 十维一致 / 总分 / 评级 / 仓位 / 免责声明 / 章节 / 占位符
 
 tools/
-├── package_skill.py              # 打包 a-stock-radar.zip 并做 md5 自检
-└── check_consistency.py          # 校验十维权重、评级阈值、必需文件与 zip 是否一致
+├── package_skill.py              # 打包 zip + md5 自检 + 回写 README 尺寸；`--install` 顺带同步运行副本
+├── check_consistency.py          # 校验权重/阈值/D1 阶梯/D5 口径/缺口规则/模板 token/渲染护栏/zip（18 项）
+├── replay_soft_rule.py           # 把历史报告按「旧规则 vs 新缺口规则」回放，看评级有没有变
+└── hotfix_annual_axis.py         # 旧模板报告热修年度三轴（只改图表配置与 npMax，不动正文与分数）
 ```
 
 适配器缓存写入 `scripts/.cache/`；同一自然日不重复请求，跨日自动失效，`--refresh` 才强制更新。资金流与质押榜是全市场表，同一数据日只下载一次，本地按代码过滤。
@@ -155,11 +159,12 @@ tools/
 
 ## 已知局限
 
-1. **数据可得性决定分数质量**。P0/P1/P2 已覆盖前复权 K 线、MA/ATR、PE/PB 分位、20 日资金流、公告/减持/质押/盈利预测；但北向个股持股明细自 2024-08-16 停更，只能用龙虎榜单日席位代理；同花顺资金流是全单口径，不是东财主力；百度估值为采样点；质押榜无记录需公告复核。关键输入缺 ≥2 项的维度锁定 5.0 并标为「软维度」，软维度 ≥3 个时结论卡标注低置信并降一档，报告里显式列缺口，不做估算填充。
+1. **数据可得性决定分数质量**。P0/P1/P2 已覆盖前复权 K 线、MA/ATR、PE/PB 分位、20 日资金流、公告/减持/质押/盈利预测；P1 的北向、质押等短板改由 westock 季度持仓与 `risk` 补（北向仍是季度口径，不能当日度动量用），主力资金流也以 westock 口径为准；仍存在的口径落差是同花顺全单 vs 主力、百度估值采样、质押榜覆盖不全。关键输入有缺口的维度按可得子项均值计分，缺口权重 `G ≥25%` 才降一档（`15–25%` 只标低置信），报告里显式列缺口，不做估算填充。
 2. **定性维度仍依赖判断**。护城河、行业地位两项虽有量化锚点，但"定价权""壁垒"本质需要人来判断，Agent 给的分数应视为初筛，不是结论。
 3. **不预测价格**。三情景给的是估值区间和触发条件，不是目标价。
 4. **模板为 A 股个股设计**。港股、美股、ETF、可转债需另调口径；北交所当前适配器不支持。
-5. **手机端表格仍会横向溢出**（待修 P0）。实测 390px 视口下 `scrollWidth 583`，元凶是 7 列财务表与交易执行表未包 `overflow-x:auto`；新加的十维矩阵已处理，其余表格待补。桌面端与打印不受影响。
+5. **只有 300308 存了渲染输入**。`reports/300308_data.json` 可一条命令复算 7.49 这个分数；其余 4 份 12-07 报告是时间点快照（正文分数已校验，但无法从 JSON 重放）。要补可追溯性，需重跑适配器重组 JSON；图表轴问题已由 `tools/hotfix_annual_axis.py` 统一修好。
+6. **图表依赖公网 CDN**。ECharts 走 jsdelivr，加了 unpkg 二级兜底；两个都不可达（纯离线/强管控内网）时报告会在图表位置显示"图表库未能加载"提示，数据仍以表格与维度卡为准。要完全离线，需把 `echarts.min.js` 内联进模板（约 1 MB，会显著增大每份报告）。
 
 ---
 
@@ -169,6 +174,11 @@ tools/
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| v1.10-P1/P2 | 2026-12-08 | 工程收口：①模板改为 `<!-- BLOCK:xxx -->` 显式区块标记，渲染器全部走 `put_block`（不再 `html.index` 字符串定位，改版不再炸）；②渲染器三道护栏——情景行必须 5 列、概率列 `30%` 不再渲染成 `30%%`、百分比区间（`−24% ~ −30%`）不再污染阶梯图轴域；③版本号收成一个 `VERSION` 常量，模板升版不会再印旧号；④verify 不再「缺 tech 即 SKIP」放行，改 FAIL 并在结尾单列未校验项；⑤适配器：指数退避 + 财务摘要重试 3 次 + 同花顺失败退东财年度摘要（已比对同花顺数值一致），B 组缺失时 stdout 显式告警；⑥6 张裸表补 `.tbl` 滚动容器、ECharts 加 unpkg 兜底与离线提示；⑦`package_skill.py` 支持 `--install` 并自动回写 README 尺寸；⑧`hotfix_annual_axis.py` 把 4 份旧报告热修成三轴（5 份全部通过校验）。check_consistency 扩到 18 项；⑨`prompt.md` 里 5 处「软维度/锁 5.0」旧口径同步清除（它不在 zip 内，最容易漏），校验也加了对这两类残留的按文件扫描 |
+| v1.9（prompt）/ v1.10（细则） | 2026-12-08 | 缺口规则重做：删掉"缺 ≥2 项锁 5.0"（双向噪声：缺 D6 会把 7.49 抬成 7.79 → B 变 A），改为**子项缺失取可得均值、整维缺失才 5.0 占位且不归一化**（D5 为唯一例外）；降档改按**缺口权重 G ≥25%**，删掉"≥3 个"（D9+D8+D7=22% 会被误触发，实测能把 B 直接降成 C）；D6 全缺同步。回放 5 份已交付报告：评级 0 变化 |
+| v1.8（prompt）/ v1.9（细则·Skill） | 2026-12-08 | 深度审查后口径收敛：①D1 档内取点改**条件计数阶梯**（4/4→上沿、3/4→中值、2/4→下沿），`§2.2 主导指标法` 范围收窄为仅 D8；②D5 的 regime shift 判定合并为**单一来源**（rubric §D5.0，三条条件），trading-rules 只做"口径→交易锚"翻译、不再自设判定，prompt 补齐 PEG-PB/ROE 分支；③年度图改**三轴**（营收/净利/毛利率），净利轴按数据自适应，`verify_report.py` 新增「年度图轴域」校验 |
+| v1.7 | 2026-12-07 | 取数路由第 2 层接入 westock：硬约束 #2 的降级顺序改为「适配器 → westock → MCP → domain_search → WebSearch」；取数要点新增 westock 六类必补与调用纪律（PATH、参数不通用、禁用 `ocf_ps` 反算）；维度 6 补「取数口径」段（主力/季度北向/T+1 融资/户数，缺失即记缺口） |
+| v1.9（Skill·取数路由） | 2026-12-07 | 取数路由第 2 层改为 **westock 字段级分工**：北向季度持仓、主力资金流、经营现金流、质押、融资余额、股东户数、筹码、板块分位、研报评级、技术截面改走 westock；`data-acquisition.md` §2 重写为字段级表 + 不接管清单 + 四条口径红线；`SKILL.md` 的 P1/P2 说明、五组核对、已知数据坑（北向/资金流/现金流反算/质押）同步 |
 | v1.6 | 2026-12-05 | 新增 §5.0 多指标主导指标取点与偏离记录规则；D2 周期反转改量化触发；Step 7 增加 `verify_report` 交付校验（读报告 `DATA.dims` 复核评级/仓位，软维度 ≥3 须降档）；适配器缓存跨日失效，市值改为总市值双源与流通市值同口径校验 |
 | v1.5 | — | §9 扩为行业主表（表 9-1 九簇 + 表 9-2 特殊情形），D1/D4/D5/D2 的行业口径统一从表 9-1 取列；Step 1 增「定簇」动作与自检项；修掉 D4 重复的「行业豁免」段 |
 | v1.4 | — | 三处锚点缺陷修复——D1 毛利率改行业门槛 + ROE 用下限判定；D7 的 MACD 与量价三档补全（新增「零轴下方金叉」档）；D9 改单维分位制 + 极端情绪一票降档 |
