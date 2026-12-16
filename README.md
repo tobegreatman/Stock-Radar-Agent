@@ -90,10 +90,10 @@ python -c "import pandas, akshare; print(pandas.__version__, akshare.__version__
 | 文件 | 作用 |
 |---|---|
 | `.trae/skills/a-stock-radar/` | 项目技能目录，入口为 `SKILL.md`；含本地取数适配器 `scripts/fetch_data.py` |
-| `a-stock-radar.zip` | **Skill 安装包**（84.7 KB / 86,780 字节，8 个文件，含 P0/P1/P2 本地适配器、`fetch_data.py`、`render_report.py`、`verify_report.py`、westock 字段级分工表与校验文档）。解包到 `.trae/skills/` 或 `~/.workbuddy/skills/` 即可使用 |
-| `prompt.md` | 单文件版提示词（v1.9，43.0 KB / 44,077 字节，已加入本地适配器路由 + westock 第 2 层字段分工、D1 取点阶梯、D5 regime shift 口径、缺口权重 G、渲染器与交付校验）。不装 Skill 时的兜底，整份粘进对话；变更记录见下方「版本日志」 |
+| `a-stock-radar.zip` | **Skill 安装包**（107.8 KB / 110,358 字节，10 个文件，含 P0/P1/P2 本地适配器、`fetch_data.py`、`calc_tp.py`、`render_report.py`、`position_map.py`、`verify_report.py`、westock 字段级分工表与校验文档）。解包到 `.trae/skills/` 或 `~/.workbuddy/skills/` 即可使用 |
+| `prompt.md` | 单文件版提示词（v1.11，44.9 KB / 45,980 字节，已加入本地适配器路由 + westock 第 2 层字段分工、D1 取点阶梯、D5 regime shift 口径、缺口权重 G、止盈候选池与成带、内联 SVG 图表口径、渲染器与交付校验）。不装 Skill 时的兜底，整份粘进对话；变更记录见下方「版本日志」 |
 | `reports/` | 分析报告 HTML 与适配器 JSON 输出目录 |
-| `Stock-radar-agent.zip` | 早期整包备份（2026-12-01 状态，不含 P0/P1/P2 本地适配器与后续路由改动） |
+| `Stock-radar-agent.zip` | 整包快照（`a-stock-radar.zip` + `prompt.md` + `README.md`），每次 `python tools/package_skill.py` 后重新生成，给不装 Skill、只要一份完整材料的人 |
 
 ---
 
@@ -107,15 +107,17 @@ python -c "import pandas, akshare; print(pandas.__version__, akshare.__version__
 │   ├── trading-rules.md          # 交易位置五分类、七项必给、止损单选、三情景、环境适配
 │   └── data-acquisition.md       # 本地适配器优先、westock 字段级分工、缺口→话术、时点标记
 ├── assets/
-│   └── report-template.html      # 报告骨架 v1.8：CSS + ECharts + 导航/矩阵/折叠卡/视觉层
+│   └── report-template.html      # 报告骨架 v2.0：CSS + 内联 SVG 图表 + 导航/矩阵/折叠卡/视觉层（零外部依赖）
 └── scripts/
     ├── fetch_data.py             # 本地取数适配器：P0 行情/估值、P1 资金/北向、P2 公告/质押/预测
+    ├── calc_tp.py                # 止盈候选池：四项候选（密集区/BOLL/MA60/前高）一次算齐并按规则排序
     ├── render_report.py          # JSON → HTML：复算总分/评级/仓位，生成矩阵/十维卡/图表数据
+    ├── position_map.py           # 交易卡「位置对照图」：inline SVG，折线＋建仓带＋成交量分布，render 自动注入
     └── verify_report.py          # 交付前校验：HTML / JS / 十维一致 / 总分 / 评级 / 仓位 / 免责声明 / 章节 / 占位符
 
 tools/
 ├── package_skill.py              # 打包 zip + md5 自检 + 回写 README 尺寸；`--install` 顺带同步运行副本
-├── check_consistency.py          # 校验权重/阈值/D1 阶梯/D5 口径/缺口规则/模板 token/渲染护栏/zip（18 项）
+├── check_consistency.py          # 校验权重/阈值/缺口/建仓几何/止盈候选池、评级-仓位映射四层同值、prompt 与 rubric 的 D1·D2·D5 镜像同值、模板 token/渲染护栏/zip（29 项）
 ├── replay_soft_rule.py           # 把历史报告按「旧规则 vs 新缺口规则」回放，看评级有没有变
 └── hotfix_annual_axis.py         # 旧模板报告热修年度三轴（只改图表配置与 npMax，不动正文与分数）
 ```
@@ -164,7 +166,7 @@ tools/
 3. **不预测价格**。三情景给的是估值区间和触发条件，不是目标价。
 4. **模板为 A 股个股设计**。港股、美股、ETF、可转债需另调口径；北交所当前适配器不支持。
 5. **只有 300308 存了渲染输入**。`reports/300308_data.json` 可一条命令复算 7.49 这个分数；其余 4 份 12-07 报告是时间点快照（正文分数已校验，但无法从 JSON 重放）。要补可追溯性，需重跑适配器重组 JSON；图表轴问题已由 `tools/hotfix_annual_axis.py` 统一修好。
-6. **图表依赖公网 CDN**。ECharts 走 jsdelivr，加了 unpkg 二级兜底；两个都不可达（纯离线/强管控内网）时报告会在图表位置显示"图表库未能加载"提示，数据仍以表格与维度卡为准。要完全离线，需把 `echarts.min.js` 内联进模板（约 1 MB，会显著增大每份报告）。
+6. **图表曾依赖公网 CDN，v2.0 已彻底移除**。v1.x 用 ECharts，走 jsdelivr（+ unpkg 兜底），纯离线或强管控内网打开会白图。v2.0 起雷达 / 年度 / 单季三张图改为模板内的一小段原生 JS 现画内联 `<svg>`，报告不再引用任何外部脚本或样式：断网、内网、双击本地文件都能正常出图，体积也没变大（反而小了约 1 KB）。`verify_report.py` 新增「无外部依赖」与「图表内联」两项机器检查，防止图表库被悄悄加回来。
 
 ---
 
@@ -174,6 +176,8 @@ tools/
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| v2.0（Skill·图表去依赖） | 2026-12-09 | **报告不再加载 ECharts**。雷达 / 年度（三轴）/ 单季三张图改由模板内的原生 JS 直接生成内联 `<svg>`：零外部请求，断网与内网打开不再白图；容器尺寸变化时按实际像素重绘（文字不变形）；悬停提示改用 SVG `<title>`；轴上限/段数按数据自适应（4 或 5 段挑整齐步长），负净利不再被 0 轴裁掉。配套：`verify_report.py` 新增「无外部依赖」「图表内联」两项检查（历史 ECharts 报告判 SKIP 不误伤），`check_chart_bounds` 的轴域守卫改认 `npMax` 变量；`render_report.py` VERSION → v2.0；模板 v2.0；`prompt.md` 升 v1.11（同步内联 SVG 口径）。动机：CDN 不可达时报告图表位置空白，是 12-08 已知局限 #6 |
+| v1.10（prompt·止盈口径） | 2026-12-08 | 止盈从「一句话三档」改为**候选池 + 成带**：T1 池四项（前高 / 密集成交区上沿 / BOLL / MA60）取现价上方**最近**者，T2 池三项取 T1 之上**最近**者，四项须全部算出并写落选原因；**密集成交区必须按成交量价格分布实算**（60 日 → 桶宽 ATR20÷2 → 最大单桶扩展、相邻桶 < max(4%, 0.4×众数) 即止 → 上沿），明令禁止用 VWAP 代替（高价巨量会把 VWAP 拉进真空区）；成带 `中枢 ± 0.5×ATR20`；新增 R 倍数自检（<1.5 重取中枢、>2.5 拆波段与中线，**诊断非门槛**）。动机：消灭「跳过密集区、直接拿 BOLL/MA60」导致止盈系统性挂晚的错误——实测该错法使 T1 中枢偏高 27 元、赔率从 3.7R 降到 2.5R。同日 Skill 侧配套：`trading-rules §2.4.2` 第 0 步算法、新增 `scripts/calc_tp.py`、`verify_report.py` 三项校验（形态 / 带宽 0.3–1.15×ATR20 / T1「最近性」） |
 | v1.10-P1/P2 | 2026-12-08 | 工程收口：①模板改为 `<!-- BLOCK:xxx -->` 显式区块标记，渲染器全部走 `put_block`（不再 `html.index` 字符串定位，改版不再炸）；②渲染器三道护栏——情景行必须 5 列、概率列 `30%` 不再渲染成 `30%%`、百分比区间（`−24% ~ −30%`）不再污染阶梯图轴域；③版本号收成一个 `VERSION` 常量，模板升版不会再印旧号；④verify 不再「缺 tech 即 SKIP」放行，改 FAIL 并在结尾单列未校验项；⑤适配器：指数退避 + 财务摘要重试 3 次 + 同花顺失败退东财年度摘要（已比对同花顺数值一致），B 组缺失时 stdout 显式告警；⑥6 张裸表补 `.tbl` 滚动容器、ECharts 加 unpkg 兜底与离线提示；⑦`package_skill.py` 支持 `--install` 并自动回写 README 尺寸；⑧`hotfix_annual_axis.py` 把 4 份旧报告热修成三轴（5 份全部通过校验）。check_consistency 扩到 18 项；⑨`prompt.md` 里 5 处「软维度/锁 5.0」旧口径同步清除（它不在 zip 内，最容易漏），校验也加了对这两类残留的按文件扫描 |
 | v1.9（prompt）/ v1.10（细则） | 2026-12-08 | 缺口规则重做：删掉"缺 ≥2 项锁 5.0"（双向噪声：缺 D6 会把 7.49 抬成 7.79 → B 变 A），改为**子项缺失取可得均值、整维缺失才 5.0 占位且不归一化**（D5 为唯一例外）；降档改按**缺口权重 G ≥25%**，删掉"≥3 个"（D9+D8+D7=22% 会被误触发，实测能把 B 直接降成 C）；D6 全缺同步。回放 5 份已交付报告：评级 0 变化 |
 | v1.8（prompt）/ v1.9（细则·Skill） | 2026-12-08 | 深度审查后口径收敛：①D1 档内取点改**条件计数阶梯**（4/4→上沿、3/4→中值、2/4→下沿），`§2.2 主导指标法` 范围收窄为仅 D8；②D5 的 regime shift 判定合并为**单一来源**（rubric §D5.0，三条条件），trading-rules 只做"口径→交易锚"翻译、不再自设判定，prompt 补齐 PEG-PB/ROE 分支；③年度图改**三轴**（营收/净利/毛利率），净利轴按数据自适应，`verify_report.py` 新增「年度图轴域」校验 |

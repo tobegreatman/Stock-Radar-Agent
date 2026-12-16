@@ -20,6 +20,7 @@ SKILL_DIR = os.path.join(ROOT, ".trae", "skills", "a-stock-radar")
 OUT = os.path.join(ROOT, "a-stock-radar.zip")
 README = os.path.join(ROOT, "README.md")
 PROMPT = os.path.join(ROOT, "prompt.md")
+BUNDLE = os.path.join(ROOT, "Stock-radar-agent.zip")
 INSTALL_DIR = os.path.join(os.path.expanduser("~"), ".workbuddy", "skills", "a-stock-radar")
 PREFIX = "a-stock-radar"
 
@@ -96,6 +97,35 @@ def collect():
     return sorted(items, key=lambda x: x[1])
 
 
+def pack_bundle():
+    """整包快照 = a-stock-radar.zip + prompt.md + README.md（给不装 Skill、只要一份材料的人）。
+
+    README 第 96 行一直写着「每次 python tools/package_skill.py 后重新生成」，但脚本从没做过这件事
+    ——12-10 之前 Stock-radar-agent.zip 停在 12-09 版、内嵌的还是旧 zip。把这一步放进工具，
+    才不会出现「文档说会更新、实际没人更新」的第二个真相。
+    必须在 update_readme() 之后调用：包里那份 README 要带新尺寸，否则包内自相矛盾。
+    """
+    parts = [OUT, PROMPT, README]
+    missing = [p for p in parts if not os.path.isfile(p)]
+    if missing:
+        return "整包快照跳过（缺 %s）" % "、".join(os.path.basename(p) for p in missing)
+    with zipfile.ZipFile(BUNDLE, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for p in parts:
+            zf.write(p, os.path.basename(p))
+    with zipfile.ZipFile(BUNDLE) as zf:
+        bad = zf.testzip()
+        if bad:
+            return "整包快照 FAIL：%s" % bad
+        if sorted(zf.namelist()) != sorted(os.path.basename(p) for p in parts):
+            return "整包快照 FAIL：条目与预期不一致"
+        inner = hashlib.md5(zf.read("a-stock-radar.zip")).hexdigest()
+    if inner != md5(OUT):
+        return "整包快照 FAIL：内嵌 zip 与 %s 不一致" % os.path.basename(OUT)
+    return "整包快照：%s（%s KB / %s 字节，3 项，内嵌 zip md5 %s）" % (
+        os.path.basename(BUNDLE), kb(os.path.getsize(BUNDLE)),
+        format(os.path.getsize(BUNDLE), ","), inner[:8])
+
+
 def main():
     if not os.path.isdir(SKILL_DIR):
         print("找不到技能目录：%s" % SKILL_DIR)
@@ -139,6 +169,7 @@ def main():
     prompt_size = os.path.getsize(PROMPT) if os.path.isfile(PROMPT) else 0
     if ok:
         print("  %s" % update_readme(os.path.getsize(OUT), len(items), prompt_size))
+        print("  %s" % pack_bundle())
         if "--install" in sys.argv[1:]:
             n = install()
             print("  已同步到运行副本：%s（%d 个文件，SKILL.md 路径前缀已替换）" % (INSTALL_DIR, n))
